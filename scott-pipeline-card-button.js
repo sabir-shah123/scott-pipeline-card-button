@@ -1,8 +1,8 @@
 // Add this at the top of scott-pipeline-card-button.js
-if (!window.location.href.includes('/location/pI3WQlXgW4YnNodDT42K/')) {
-    console.log('[Deal] Script skipped - wrong location');
-    return;
-}
+// if (!window.location.href.includes('/location/pI3WQlXgW4YnNodDT42K/')) {
+//     console.log('[Deal] Script skipped - wrong location');
+//     return;
+// }
 
 (async function () {
     'use strict';
