@@ -20,6 +20,10 @@
         opportunityMap: {}        // quick lookup by id
     };
 
+    // Flag to enable/disable feature
+    let isActive = false;
+    let cardObserver = null;
+
     // ----- HELPERS -----
     function normalizeText(value) {
         return value ? value.toString().trim().toLowerCase() : '';
@@ -33,6 +37,14 @@
             }
         }
         return null;
+    }
+
+    // ----- DROPDOWN HELPERS -----
+    function getSelectedPipelineName() {
+        const dropdown = document.getElementById('pipelineDropdDown-listview');
+        if (!dropdown) return null;
+        const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
+        return wrapper ? wrapper.textContent.trim() : null;
     }
 
     // ----- API (same as dashboard) -----
@@ -76,7 +88,6 @@
         const res = await API.get(`opportunities/search?locationId=${state.locationId}&limit=500`);
         const opps = res.opportunities || [];
         state.opportunities = opps;
-        // Build map for quick lookup
         state.opportunityMap = {};
         opps.forEach(o => { state.opportunityMap[o.id] = o; });
         console.log('[Deal] Fetched', opps.length, 'opportunities');
@@ -84,6 +95,8 @@
 
     // ----- INJECT BUTTONS (immediate, no data needed) -----
     function injectDealButtons() {
+        if (!isActive) return; // do nothing if feature is off
+
         const cards = document.querySelectorAll('.crm-opportunities-card-wrapper');
         cards.forEach(card => {
             if (card.querySelector('.deal-btn')) return;
@@ -137,6 +150,58 @@
             item.appendChild(btn);
             footer.appendChild(item);
         });
+    }
+
+    // ----- REMOVE ALL BUTTONS -----
+    function removeDealButtons() {
+        document.querySelectorAll('.deal-btn').forEach(btn => {
+            // Remove the button from its parent container (could be direct child of header or inside item div)
+            const parent = btn.parentNode;
+            if (parent && parent.classList.contains('mb-0.5')) {
+                // it's inside a div that we created, remove that div
+                parent.remove();
+            } else {
+                btn.remove();
+            }
+        });
+        // Also remove any leftover empty containers? Not needed.
+        console.log('[Deal] All deal buttons removed.');
+    }
+
+    // ----- TOGGLE FEATURE BASED ON DROPDOWN -----
+    function toggleDealButtons() {
+        const selected = getSelectedPipelineName();
+        const shouldBeActive = (selected === 'Agent Outreach');
+
+        if (shouldBeActive && !isActive) {
+            // Turn ON
+            isActive = true;
+            console.log('[Deal] Feature activated (Agent Outreach selected).');
+            // Inject buttons for existing cards
+            injectDealButtons();
+            // Start watching for new cards if not already watching
+            if (!cardObserver) {
+                const kanban = document.querySelector('.crm-opportunities-kanban');
+                if (kanban) {
+                    cardObserver = new MutationObserver(() => {
+                        if (isActive) injectDealButtons();
+                    });
+                    cardObserver.observe(kanban, { childList: true, subtree: true });
+                }
+            }
+        } else if (!shouldBeActive && isActive) {
+            // Turn OFF
+            isActive = false;
+            console.log('[Deal] Feature deactivated (selected: ' + selected + ').');
+            // Remove existing buttons
+            removeDealButtons();
+            // Disconnect observer
+            if (cardObserver) {
+                cardObserver.disconnect();
+                cardObserver = null;
+            }
+        }
+        // If already in correct state, do nothing
     }
 
     // ----- MODAL (uses state.opportunityMap) -----
@@ -314,6 +379,50 @@
         currentOpportunityId = null;
     }
 
+    // ----- SETUP DROPDOWN WATCHER -----
+    function watchDropdownChanges() {
+        const dropdown = document.getElementById('pipelineDropdDown-listview');
+        if (!dropdown) {
+            // retry later
+            setTimeout(watchDropdownChanges, 500);
+            return;
+        }
+
+        // We need to detect when the displayed text changes.
+        // The text is inside .hr-base-selection-overlay__wrapper.
+        // We'll observe the dropdown for subtree changes and check the text.
+        const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
+        if (!wrapper) {
+            setTimeout(watchDropdownChanges, 500);
+            return;
+        }
+
+        // Initial toggle based on current selection
+        toggleDealButtons();
+
+        // Observe changes to the wrapper's text content or to the dropdown itself
+        const observer = new MutationObserver(() => {
+            const selected = getSelectedPipelineName();
+            // Only toggle if the selection actually changed (to avoid loops)
+            // We can store previous value
+            const current = selected;
+            if (current !== observer._lastValue) {
+                observer._lastValue = current;
+                toggleDealButtons();
+            }
+        });
+
+        // Watch for changes in the dropdown's subtree (e.g., when text changes)
+        observer.observe(dropdown, {
+            childList: true,
+            subtree: true,
+            characterData: true
+        });
+        observer._lastValue = getSelectedPipelineName();
+
+        console.log('[Deal] Watching dropdown changes.');
+    }
+
     // ----- INITIALIZATION (fast) -----
     async function initialize() {
         if (!document.querySelector('.crm-opportunities-kanban')) {
@@ -329,18 +438,11 @@
                 // Fetch pipelines (needed for dropdown)
                 await fetchPipelines();
 
-                // Inject buttons immediately (no data needed)
-                injectDealButtons();
+                // Start watching dropdown changes (this will also trigger initial toggle)
+                watchDropdownChanges();
 
-                // Watch for new cards (dynamic loading)
-                const observer = new MutationObserver(() => {
-                    // Re-inject on new cards
-                    injectDealButtons();
-                });
-                const kanban = document.querySelector('.crm-opportunities-kanban');
-                if (kanban) {
-                    observer.observe(kanban, { childList: true, subtree: true });
-                }
+                // Also fetch opportunities (async) for modal data
+                fetchOpportunities().catch(console.error);
             } catch (error) {
                 console.error('Deal Init error:', error);
             }
