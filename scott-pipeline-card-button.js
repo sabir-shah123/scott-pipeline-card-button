@@ -16,11 +16,10 @@
     let state = {
         locationId: null,
         targetPipeline: null,
-        opportunities: [],        // will be filled async
-        opportunityMap: {}        // quick lookup by id
+        opportunities: [],
+        opportunityMap: {}
     };
 
-    // Flag to enable/disable feature
     let isActive = false;
     let cardObserver = null;
 
@@ -44,16 +43,18 @@
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) return null;
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
-        return wrapper ? wrapper.textContent.trim() : null;
+        const text = wrapper ? wrapper.textContent.trim() : null;
+        console.log(`[Deal] getSelectedPipelineName() => "${text}"`);
+        return text;
     }
 
-    // ----- API (same as dashboard) -----
+    // ----- API -----
     const API = {
         get: (url) => rest_api_call(url, 'GET'),
         put: (url, data) => rest_api_call(url, 'PUT', JSON.stringify(data), { json: true })
     };
 
-    // ----- LOAD FORMULA SCRIPT (optional) -----
+    // ----- LOAD FORMULA SCRIPT -----
     function checkforformula404(callback) {
         return new Promise((resolve) => {
             if (typeof init_formula_404 !== 'undefined') {
@@ -69,7 +70,7 @@
         });
     }
 
-    // ----- FETCH PIPELINES (target only) -----
+    // ----- FETCH PIPELINES -----
     async function fetchPipelines() {
         const res = await API.get(`opportunities/pipelines?locationId=${state.locationId}`);
         const pipelines = res.pipelines || [];
@@ -81,9 +82,10 @@
             console.warn('[Deal] Target pipeline not found. Using first pipeline.');
             state.targetPipeline = pipelines[0] || null;
         }
+        console.log('[Deal] Target pipeline set to:', state.targetPipeline?.name);
     }
 
-    // ----- FETCH OPPORTUNITIES (async, non-blocking) -----
+    // ----- FETCH OPPORTUNITIES -----
     async function fetchOpportunities() {
         const res = await API.get(`opportunities/search?locationId=${state.locationId}&limit=500`);
         const opps = res.opportunities || [];
@@ -93,11 +95,16 @@
         console.log('[Deal] Fetched', opps.length, 'opportunities');
     }
 
-    // ----- INJECT BUTTONS (immediate, no data needed) -----
+    // ----- INJECT BUTTONS -----
     function injectDealButtons() {
-        if (!isActive) return; // do nothing if feature is off
+        if (!isActive) {
+            console.log('[Deal] injectDealButtons() skipped – feature inactive');
+            return;
+        }
 
         const cards = document.querySelectorAll('.crm-opportunities-card-wrapper');
+        console.log(`[Deal] Injecting buttons into ${cards.length} cards`);
+        let added = 0;
         cards.forEach(card => {
             if (card.querySelector('.deal-btn')) return;
 
@@ -108,10 +115,8 @@
             const opportunityId = header.getAttribute('id');
             if (!contactId || !opportunityId) return;
 
-            // Find the footer row with icons
             const footer = card.querySelector('.flex.min-w-0.items-center.pt-2\\.5');
             if (!footer) {
-                // Fallback: append to header
                 const btn = document.createElement('button');
                 btn.className = 'deal-btn';
                 btn.textContent = 'Deal';
@@ -125,12 +130,12 @@
                     openModal(opportunityId, contactId);
                 });
                 header.appendChild(btn);
+                added++;
                 return;
             }
 
-            // Create a new flex item for the button
             const item = document.createElement('div');
-            item.className = 'mb-0.5 h-3.5 items-center'; // mimic icon container
+            item.className = 'mb-0.5 h-3.5 items-center';
             item.style.cssText = 'display:flex; align-items:center;';
 
             const btn = document.createElement('button');
@@ -149,37 +154,40 @@
 
             item.appendChild(btn);
             footer.appendChild(item);
+            added++;
         });
+        console.log(`[Deal] Injected ${added} new buttons`);
     }
 
-    // ----- REMOVE ALL BUTTONS -----
+    // ----- REMOVE ALL BUTTONS (with logging) -----
     function removeDealButtons() {
-        document.querySelectorAll('.deal-btn').forEach(btn => {
-            // Remove the button from its parent container (could be direct child of header or inside item div)
+        const buttons = document.querySelectorAll('.deal-btn');
+        console.log(`[Deal] Found ${buttons.length} buttons to remove`);
+        buttons.forEach(btn => {
             const parent = btn.parentNode;
             if (parent && parent.classList.contains('mb-0.5')) {
-                // it's inside a div that we created, remove that div
                 parent.remove();
             } else {
                 btn.remove();
             }
         });
-        // Also remove any leftover empty containers? Not needed.
+        // Also remove any leftover containers that might be empty
+        document.querySelectorAll('.mb-0.5.h-3\\.5.items-center').forEach(el => {
+            if (!el.hasChildNodes()) el.remove();
+        });
         console.log('[Deal] All deal buttons removed.');
     }
 
-    // ----- TOGGLE FEATURE BASED ON DROPDOWN -----
+    // ----- TOGGLE FEATURE -----
     function toggleDealButtons() {
         const selected = getSelectedPipelineName();
         const shouldBeActive = (selected === 'Agent Outreach');
+        console.log(`[Deal] toggleDealButtons() – selected: "${selected}", shouldBeActive: ${shouldBeActive}, isActive currently: ${isActive}`);
 
         if (shouldBeActive && !isActive) {
-            // Turn ON
             isActive = true;
-            console.log('[Deal] Feature activated (Agent Outreach selected).');
-            // Inject buttons for existing cards
+            console.log('[Deal] ✅ Feature activated (Agent Outreach selected).');
             injectDealButtons();
-            // Start watching for new cards if not already watching
             if (!cardObserver) {
                 const kanban = document.querySelector('.crm-opportunities-kanban');
                 if (kanban) {
@@ -187,24 +195,24 @@
                         if (isActive) injectDealButtons();
                     });
                     cardObserver.observe(kanban, { childList: true, subtree: true });
+                    console.log('[Deal] Started watching kanban for new cards.');
                 }
             }
         } else if (!shouldBeActive && isActive) {
-            // Turn OFF
             isActive = false;
-            console.log('[Deal] Feature deactivated (selected: ' + selected + ').');
-            // Remove existing buttons
+            console.log(`[Deal] ❌ Feature deactivated (selected: "${selected}").`);
             removeDealButtons();
-            // Disconnect observer
             if (cardObserver) {
                 cardObserver.disconnect();
                 cardObserver = null;
+                console.log('[Deal] Stopped watching kanban.');
             }
+        } else {
+            console.log('[Deal] No change needed – already in correct state.');
         }
-        // If already in correct state, do nothing
     }
 
-    // ----- MODAL (uses state.opportunityMap) -----
+    // ----- MODAL (unchanged) -----
     let modal = null;
     let currentOpportunityId = null;
 
@@ -301,7 +309,6 @@
                 this.textContent = 'Moving...';
                 await API.put(`opportunities/${currentOpportunityId}`, payload);
                 alert('Opportunity moved to Deals!');
-                // Refresh opportunities in background
                 fetchOpportunities().catch(console.error);
                 closeModal();
             } catch (error) {
@@ -320,11 +327,9 @@
         currentOpportunityId = oppId;
         const modal = createModal();
 
-        // Try to get data from state (might be still loading)
         const opp = state.opportunityMap[oppId] || null;
         if (opp) {
             document.getElementById('dealName').textContent = opp.name || '—';
-
             const card = document.querySelector(`.crm-opportunities-card-header[id="${oppId}"]`)?.closest('.crm-opportunities-card-wrapper');
             if (card) {
                 const nameLink = card.querySelector('.crm-opportunities-card-name a');
@@ -342,27 +347,20 @@
                         document.getElementById('dealValue').textContent = cells[1].textContent.trim() || '—';
                     }
                 });
-                // Pre-fill address
                 const currentAddress = opp ? getCustomFieldValue(opp, FIELD_ID_DEAL_ADDRESS) : '';
                 document.getElementById('dealAddress').value = currentAddress || '';
-                // Set stage dropdown to first option (user will choose)
                 const stageSelect = document.getElementById('dealStage');
                 if (stageSelect.options.length > 0) stageSelect.selectedIndex = 0;
             }
         } else {
-            // If opportunity not loaded yet, show loading placeholder and fetch on demand
             document.getElementById('dealName').textContent = 'Loading...';
-            // Fetch the specific opportunity
             API.get(`opportunities/${oppId}`).then(res => {
                 const oppData = res.opportunity || res;
                 if (oppData) {
                     state.opportunityMap[oppId] = oppData;
-                    // Update modal fields
                     document.getElementById('dealName').textContent = oppData.name || '—';
-                    // Also update address
                     const addr = getCustomFieldValue(oppData, FIELD_ID_DEAL_ADDRESS);
                     document.getElementById('dealAddress').value = addr || '';
-                    // Stage dropdown already set.
                 }
             }).catch(console.error);
         }
@@ -379,51 +377,48 @@
         currentOpportunityId = null;
     }
 
-    // ----- SETUP DROPDOWN WATCHER -----
+    // ----- DROPDOWN WATCHER (with logging) -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
-            // retry later
+            console.warn('[Deal] Dropdown element not found – retrying in 500ms');
             setTimeout(watchDropdownChanges, 500);
             return;
         }
 
-        // We need to detect when the displayed text changes.
-        // The text is inside .hr-base-selection-overlay__wrapper.
-        // We'll observe the dropdown for subtree changes and check the text.
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
         if (!wrapper) {
+            console.warn('[Deal] Dropdown wrapper not found – retrying in 500ms');
             setTimeout(watchDropdownChanges, 500);
             return;
         }
 
-        // Initial toggle based on current selection
+        // Initial toggle
         toggleDealButtons();
 
-        // Observe changes to the wrapper's text content or to the dropdown itself
         const observer = new MutationObserver(() => {
-            const selected = getSelectedPipelineName();
-            // Only toggle if the selection actually changed (to avoid loops)
-            // We can store previous value
-            const current = selected;
+            const current = getSelectedPipelineName();
             if (current !== observer._lastValue) {
+                console.log(`[Deal] 🔄 Pipeline changed from "${observer._lastValue}" to "${current}"`);
                 observer._lastValue = current;
                 toggleDealButtons();
+            } else {
+                console.log(`[Deal] Mutation fired but value unchanged: "${current}"`);
             }
         });
 
-        // Watch for changes in the dropdown's subtree (e.g., when text changes)
         observer.observe(dropdown, {
             childList: true,
             subtree: true,
             characterData: true
         });
-        observer._lastValue = getSelectedPipelineName();
 
-        console.log('[Deal] Watching dropdown changes.');
+        observer._lastValue = getSelectedPipelineName();
+        console.log(`[Deal] 🟢 Initial pipeline selection: "${observer._lastValue}"`);
+        console.log('[Deal] Now watching dropdown changes.');
     }
 
-    // ----- INITIALIZATION (fast) -----
+    // ----- INITIALIZATION -----
     async function initialize() {
         if (!document.querySelector('.crm-opportunities-kanban')) {
             console.log('[Deal] No kanban cards – exiting.');
@@ -434,14 +429,10 @@
             try {
                 const location = await AppUtils.Utilities.getCurrentLocation();
                 state.locationId = location.id;
+                console.log('[Deal] Location ID:', state.locationId);
 
-                // Fetch pipelines (needed for dropdown)
                 await fetchPipelines();
-
-                // Start watching dropdown changes (this will also trigger initial toggle)
                 watchDropdownChanges();
-
-                // Also fetch opportunities (async) for modal data
                 fetchOpportunities().catch(console.error);
             } catch (error) {
                 console.error('Deal Init error:', error);
@@ -449,7 +440,7 @@
         });
     }
 
-    // ----- START (route watcher) -----
+    // ----- ROUTE WATCHER -----
     function initWatcher() {
         const checkRoute = () => {
             try {
