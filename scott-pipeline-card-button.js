@@ -51,7 +51,8 @@
     // ----- API -----
     const API = {
         get: (url) => rest_api_call(url, 'GET'),
-        put: (url, data) => rest_api_call(url, 'PUT', JSON.stringify(data), { json: true })
+        put: (url, data) => rest_api_call(url, 'PUT', JSON.stringify(data), { json: true }),
+        post: (url, data) => rest_api_call(url, 'POST', JSON.stringify(data), { json: true })   // ← NEW
     };
 
     // ----- LOAD FORMULA SCRIPT -----
@@ -171,7 +172,6 @@
                 btn.remove();
             }
         });
-        // Also remove any leftover containers that might be empty
         document.querySelectorAll('.mb-0.5.h-3\\.5.items-center').forEach(el => {
             if (!el.hasChildNodes()) el.remove();
         });
@@ -212,9 +212,10 @@
         }
     }
 
-    // ----- MODAL (unchanged) -----
+    // ----- MODAL (updated for creation) -----
     let modal = null;
     let currentOpportunityId = null;
+    let currentContactId = null;                          // ← NEW
 
     function createModal() {
         if (modal) return modal;
@@ -238,9 +239,10 @@
             stageOptions = '<option value="">No stages available</option>';
         }
 
+        // Updated title and button text
         modalDiv.innerHTML = `
             <div style="background: white; padding: 24px; border-radius: 8px; max-width: 450px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
-                <h3 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600;">Move to Deals Pipeline</h3>
+                <h3 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600;">Create Deal in Deals Pipeline</h3>
                 <div style="margin-bottom: 12px; background: #f9fafb; padding: 12px; border-radius: 4px;">
                     <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
                         <span style="font-weight: 500;">Opportunity:</span>
@@ -271,7 +273,7 @@
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px;">
                     <button id="cancelDealBtn" style="padding: 8px 16px; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5; cursor: pointer;">Cancel</button>
-                    <button id="createDealBtn" style="padding: 8px 16px; border: none; border-radius: 4px; background: #2563eb; color: white; cursor: pointer;">Move to Deals</button>
+                    <button id="createDealBtn" style="padding: 8px 16px; border: none; border-radius: 4px; background: #2563eb; color: white; cursor: pointer;">Create Deal</button>
                 </div>
             </div>
         `;
@@ -282,8 +284,10 @@
         modal.querySelector('#cancelDealBtn').addEventListener('click', closeModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
+        // -------------- CREATE NEW OPPORTUNITY --------------
         modal.querySelector('#createDealBtn').addEventListener('click', async function() {
-            if (!currentOpportunityId) return;
+            if (!currentOpportunityId || !currentContactId) return;
+
             const selectedStageId = document.getElementById('dealStage').value;
             const address = document.getElementById('dealAddress').value.trim();
 
@@ -296,9 +300,21 @@
                 return;
             }
 
+            // Read details from the modal summary
+            const name = document.getElementById('dealName').textContent.trim();
+            const source = document.getElementById('dealSource').textContent.trim();
+            const valueText = document.getElementById('dealValue').textContent.trim();
+            const monetaryValue = parseFloat(valueText) || 0;
+
             const payload = {
+                locationId: state.locationId,
+                contactId: currentContactId,
+                name: name || 'New Deal',
                 pipelineId: state.targetPipeline.id,
                 pipelineStageId: selectedStageId,
+                status: 'open',
+                monetaryValue: monetaryValue,
+                source: source || '',
                 customFields: [
                     { id: FIELD_ID_DEAL_ADDRESS, fieldValue: address }
                 ]
@@ -306,9 +322,9 @@
 
             try {
                 this.disabled = true;
-                this.textContent = 'Moving...';
-                await API.put(`opportunities/${currentOpportunityId}`, payload);
-                alert('Opportunity moved to Deals!');
+                this.textContent = 'Creating...';
+                await API.post(`opportunities/`, payload);   // create new opportunity
+                alert('Deal created successfully!');
                 fetchOpportunities().catch(console.error);
                 closeModal();
             } catch (error) {
@@ -316,7 +332,7 @@
                 alert('Error: ' + (error.message || 'Unknown error'));
             } finally {
                 this.disabled = false;
-                this.textContent = 'Move to Deals';
+                this.textContent = 'Create Deal';
             }
         });
 
@@ -325,6 +341,7 @@
 
     function openModal(oppId, contactId) {
         currentOpportunityId = oppId;
+        currentContactId = contactId;   // store for creation
         const modal = createModal();
 
         const opp = state.opportunityMap[oppId] || null;
@@ -375,9 +392,10 @@
             modal.style.opacity = '0';
         }
         currentOpportunityId = null;
+        currentContactId = null;
     }
 
-    // ----- DROPDOWN WATCHER (with logging) -----
+    // ----- DROPDOWN WATCHER (unchanged) -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
@@ -393,7 +411,6 @@
             return;
         }
 
-        // Initial toggle
         toggleDealButtons();
 
         const observer = new MutationObserver(() => {
