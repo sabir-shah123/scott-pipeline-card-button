@@ -10,7 +10,12 @@
     // ----- CONFIGURATION -----
     const TARGET_PIPELINE_ID = 'Kls9XrO1yp88XWjC7o4N';
     const TARGET_PIPELINE_NAME = 'Deals';
+
+    // Custom Field IDs
     const FIELD_ID_DEAL_ADDRESS = '4aljAueU6oRyioqaYksq';
+    const FIELD_ID_OFFER_PRICE = 'NHt8NHT2eCBs0KE7PFmw';
+    const FIELD_ID_MARKETING_PRICE = '9fBqsruBvZZ7NxIpdQvW';
+    const FIELD_ID_CLOSING_DATE = 'WmxWhMACpl2LbUylwmZ8';
 
     // ----- STATE -----
     let state = {
@@ -38,6 +43,28 @@
         return null;
     }
 
+    // Format date as "YYYY-MM-DDT00:00:00+05:00" (or with local timezone offset)
+    function formatDateForAPI(dateStr) {
+        if (!dateStr) return null;
+        const d = new Date(dateStr);
+        if (isNaN(d)) return null;
+
+        const pad = (n) => String(n).padStart(2, '0');
+        const year = d.getFullYear();
+        const month = pad(d.getMonth() + 1);
+        const day = pad(d.getDate());
+
+        // Get local timezone offset in minutes and format as +HH:MM or -HH:MM
+        const offset = -d.getTimezoneOffset(); // offset in minutes (positive = east of UTC)
+        const sign = offset >= 0 ? '+' : '-';
+        const absOffset = Math.abs(offset);
+        const hours = pad(Math.floor(absOffset / 60));
+        const minutes = pad(absOffset % 60);
+        const tz = `${sign}${hours}:${minutes}`;
+
+        return `${year}-${month}-${day}T00:00:00${tz}`;
+    }
+
     // ----- DROPDOWN HELPERS -----
     function getSelectedPipelineName() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
@@ -52,7 +79,7 @@
     const API = {
         get: (url) => rest_api_call(url, 'GET'),
         put: (url, data) => rest_api_call(url, 'PUT', JSON.stringify(data), { json: true }),
-        post: (url, data) => rest_api_call(url, 'POST', JSON.stringify(data), { json: true })   // ← NEW
+        post: (url, data) => rest_api_call(url, 'POST', JSON.stringify(data), { json: true })
     };
 
     // ----- LOAD FORMULA SCRIPT -----
@@ -160,7 +187,7 @@
         console.log(`[Deal] Injected ${added} new buttons`);
     }
 
-    // ----- REMOVE ALL BUTTONS (with logging) -----
+    // ----- REMOVE ALL BUTTONS -----
     function removeDealButtons() {
         const buttons = document.querySelectorAll('.deal-btn');
         console.log(`[Deal] Found ${buttons.length} buttons to remove`);
@@ -212,10 +239,10 @@
         }
     }
 
-    // ----- MODAL (updated for creation) -----
+    // ----- MODAL (updated for new fields) -----
     let modal = null;
     let currentOpportunityId = null;
-    let currentContactId = null;                          // ← NEW
+    let currentContactId = null;
 
     function createModal() {
         if (modal) return modal;
@@ -239,26 +266,13 @@
             stageOptions = '<option value="">No stages available</option>';
         }
 
-        // Updated title and button text
         modalDiv.innerHTML = `
             <div style="background: white; padding: 24px; border-radius: 8px; max-width: 450px; width: 100%; max-height: 90vh; overflow-y: auto; box-shadow: 0 10px 25px rgba(0,0,0,0.2);">
                 <h3 style="margin: 0 0 16px 0; font-size: 18px; font-weight: 600;">Create Deal in Deals Pipeline</h3>
                 <div style="margin-bottom: 12px; background: #f9fafb; padding: 12px; border-radius: 4px;">
-                    <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 14px;">
                         <span style="font-weight: 500;">Opportunity:</span>
                         <span id="dealName" style="text-align: right;">—</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
-                        <span style="font-weight: 500;">Business:</span>
-                        <span id="dealBusiness" style="text-align: right;">—</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 14px; margin-bottom: 4px;">
-                        <span style="font-weight: 500;">Source:</span>
-                        <span id="dealSource" style="text-align: right;">—</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; font-size: 14px;">
-                        <span style="font-weight: 500;">Value:</span>
-                        <span id="dealValue" style="text-align: right;">—</span>
                     </div>
                 </div>
                 <div style="margin-bottom: 12px;">
@@ -267,9 +281,21 @@
                         ${stageOptions}
                     </select>
                 </div>
-                <div style="margin-bottom: 16px;">
+                <div style="margin-bottom: 12px;">
                     <label style="display: block; font-size: 14px; font-weight: 500; margin-bottom: 4px;">Property Address</label>
                     <input type="text" id="dealAddress" placeholder="Enter address" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                </div>
+                <div style="margin-bottom: 12px;">
+                    <label style="display: block; font-size: 14px; font-weight: 500; margin-bottom: 4px;">Offer Price</label>
+                    <input type="number" id="dealOfferPrice" step="0.01" placeholder="Enter offer price" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                </div>
+                <div style="margin-bottom: 12px;">
+                    <label style="display: block; font-size: 14px; font-weight: 500; margin-bottom: 4px;">Marketing Price</label>
+                    <input type="number" id="dealMarketingPrice" step="0.01" placeholder="Enter marketing price" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
+                </div>
+                <div style="margin-bottom: 16px;">
+                    <label style="display: block; font-size: 14px; font-weight: 500; margin-bottom: 4px;">Closing Date</label>
+                    <input type="date" id="dealClosingDate" style="width: 100%; padding: 8px; border: 1px solid #ccc; border-radius: 4px;">
                 </div>
                 <div style="display: flex; justify-content: flex-end; gap: 8px;">
                     <button id="cancelDealBtn" style="padding: 8px 16px; border: 1px solid #ccc; border-radius: 4px; background: #f5f5f5; cursor: pointer;">Cancel</button>
@@ -284,12 +310,15 @@
         modal.querySelector('#cancelDealBtn').addEventListener('click', closeModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
-        // -------------- CREATE NEW OPPORTUNITY --------------
-        modal.querySelector('#createDealBtn').addEventListener('click', async function() {
+        // ----- CREATE NEW OPPORTUNITY -----
+        modal.querySelector('#createDealBtn').addEventListener('click', async function () {
             if (!currentOpportunityId || !currentContactId) return;
 
             const selectedStageId = document.getElementById('dealStage').value;
             const address = document.getElementById('dealAddress').value.trim();
+            const offerPrice = document.getElementById('dealOfferPrice').value.trim();
+            const marketingPrice = document.getElementById('dealMarketingPrice').value.trim();
+            const closingDate = document.getElementById('dealClosingDate').value; // YYYY-MM-DD
 
             if (!state.targetPipeline) {
                 alert('Target pipeline not found.');
@@ -300,11 +329,40 @@
                 return;
             }
 
-            // Read details from the modal summary
+            // Get opportunity name from the modal
             const name = document.getElementById('dealName').textContent.trim();
-            const source = document.getElementById('dealSource').textContent.trim();
-            const valueText = document.getElementById('dealValue').textContent.trim();
-            const monetaryValue = parseFloat(valueText) || 0;
+
+            // Build custom fields array
+            const customFields = [];
+
+            // Address
+            if (address) {
+                customFields.push({ id: FIELD_ID_DEAL_ADDRESS, fieldValue: address });
+            }
+
+            // Offer Price (monetary)
+            if (offerPrice) {
+                const num = parseFloat(offerPrice);
+                if (!isNaN(num)) {
+                    customFields.push({ id: FIELD_ID_OFFER_PRICE, fieldValue: num });
+                }
+            }
+
+            // Marketing Price (monetary)
+            if (marketingPrice) {
+                const num = parseFloat(marketingPrice);
+                if (!isNaN(num)) {
+                    customFields.push({ id: FIELD_ID_MARKETING_PRICE, fieldValue: num });
+                }
+            }
+
+            // Closing Date (date)
+            if (closingDate) {
+                const formattedDate = formatDateForAPI(closingDate);
+                if (formattedDate) {
+                    customFields.push({ id: FIELD_ID_CLOSING_DATE, fieldValue: formattedDate });
+                }
+            }
 
             const payload = {
                 locationId: state.locationId,
@@ -313,17 +371,14 @@
                 pipelineId: state.targetPipeline.id,
                 pipelineStageId: selectedStageId,
                 status: 'open',
-                monetaryValue: monetaryValue,
-                source: source || '',
-                customFields: [
-                    { id: FIELD_ID_DEAL_ADDRESS, fieldValue: address }
-                ]
+                // No monetaryValue needed; we have offer_price and marketing_price instead
+                customFields: customFields
             };
 
             try {
                 this.disabled = true;
                 this.textContent = 'Creating...';
-                await API.post(`opportunities/`, payload);   // create new opportunity
+                await API.post('opportunities/', payload);
                 alert('Deal created successfully!');
                 fetchOpportunities().catch(console.error);
                 closeModal();
@@ -341,35 +396,20 @@
 
     function openModal(oppId, contactId) {
         currentOpportunityId = oppId;
-        currentContactId = contactId;   // store for creation
+        currentContactId = contactId;
         const modal = createModal();
 
+        // Populate opportunity name and address from existing opportunity (if available)
         const opp = state.opportunityMap[oppId] || null;
         if (opp) {
             document.getElementById('dealName').textContent = opp.name || '—';
-            const card = document.querySelector(`.crm-opportunities-card-header[id="${oppId}"]`)?.closest('.crm-opportunities-card-wrapper');
-            if (card) {
-                const nameLink = card.querySelector('.crm-opportunities-card-name a');
-                const name = nameLink ? nameLink.textContent.trim() : '—';
-                document.getElementById('dealName').textContent = name;
-                const rows = card.querySelectorAll('.crm-opportunities-card-fields table tbody tr');
-                rows.forEach(row => {
-                    const id = row.id;
-                    const cells = row.querySelectorAll('td');
-                    if (id === 'companyName' && cells.length > 1) {
-                        document.getElementById('dealBusiness').textContent = cells[1].textContent.trim() || '—';
-                    } else if (id === 'source' && cells.length > 1) {
-                        document.getElementById('dealSource').textContent = cells[1].textContent.trim() || '—';
-                    } else if (id === 'monetaryValue' && cells.length > 1) {
-                        document.getElementById('dealValue').textContent = cells[1].textContent.trim() || '—';
-                    }
-                });
-                const currentAddress = opp ? getCustomFieldValue(opp, FIELD_ID_DEAL_ADDRESS) : '';
-                document.getElementById('dealAddress').value = currentAddress || '';
-                const stageSelect = document.getElementById('dealStage');
-                if (stageSelect.options.length > 0) stageSelect.selectedIndex = 0;
-            }
+            const currentAddress = getCustomFieldValue(opp, FIELD_ID_DEAL_ADDRESS);
+            document.getElementById('dealAddress').value = currentAddress || '';
+            // Optionally pre-fill other fields? Not required, leave empty.
+            const stageSelect = document.getElementById('dealStage');
+            if (stageSelect.options.length > 0) stageSelect.selectedIndex = 0;
         } else {
+            // Fetch opportunity details if not in map
             document.getElementById('dealName').textContent = 'Loading...';
             API.get(`opportunities/${oppId}`).then(res => {
                 const oppData = res.opportunity || res;
@@ -395,7 +435,7 @@
         currentContactId = null;
     }
 
-    // ----- DROPDOWN WATCHER (unchanged) -----
+    // ----- DROPDOWN WATCHER -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
