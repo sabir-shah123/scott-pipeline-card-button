@@ -1,9 +1,3 @@
-// Add this at the top of scott-pipeline-card-button.js
-// if (!window.location.href.includes('/location/pI3WQlXgW4YnNodDT42K/')) {
-//     console.log('[Deal] Script skipped - wrong location');
-//     return;
-// }
-
 (async function () {
     'use strict';
 
@@ -43,35 +37,28 @@
         return null;
     }
 
-    // Format date as "YYYY-MM-DDT00:00:00+05:00" (or with local timezone offset)
     function formatDateForAPI(dateStr) {
         if (!dateStr) return null;
         const d = new Date(dateStr);
         if (isNaN(d)) return null;
-
         const pad = (n) => String(n).padStart(2, '0');
         const year = d.getFullYear();
         const month = pad(d.getMonth() + 1);
         const day = pad(d.getDate());
-
-        // Get local timezone offset in minutes and format as +HH:MM or -HH:MM
-        const offset = -d.getTimezoneOffset(); // offset in minutes (positive = east of UTC)
+        const offset = -d.getTimezoneOffset();
         const sign = offset >= 0 ? '+' : '-';
         const absOffset = Math.abs(offset);
         const hours = pad(Math.floor(absOffset / 60));
         const minutes = pad(absOffset % 60);
         const tz = `${sign}${hours}:${minutes}`;
-
         return `${year}-${month}-${day}T00:00:00${tz}`;
     }
 
-    // ----- DROPDOWN HELPERS -----
     function getSelectedPipelineName() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) return null;
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
         const text = wrapper ? wrapper.textContent.trim() : null;
-        console.log(`[Deal] getSelectedPipelineName() => "${text}"`);
         return text;
     }
 
@@ -107,38 +94,79 @@
             state.targetPipeline = pipelines.find(p => normalizeText(p.name) === normalizeText(TARGET_PIPELINE_NAME));
         }
         if (!state.targetPipeline) {
-            console.warn('[Deal] Target pipeline not found. Using first pipeline.');
             state.targetPipeline = pipelines[0] || null;
         }
-        console.log('[Deal] Target pipeline set to:', state.targetPipeline?.name);
     }
 
-    // ----- FETCH OPPORTUNITIES -----
     async function fetchOpportunities() {
         const res = await API.get(`opportunities/search?locationId=${state.locationId}&limit=500`);
         const opps = res.opportunities || [];
         state.opportunities = opps;
         state.opportunityMap = {};
         opps.forEach(o => { state.opportunityMap[o.id] = o; });
-        console.log('[Deal] Fetched', opps.length, 'opportunities');
     }
 
-    // ----- INJECT BUTTONS -----
-    function injectDealButtons() {
-        if (!isActive) {
-            console.log('[Deal] injectDealButtons() skipped – feature inactive');
+    // ----- DEAL NOTES TAB VISIBILITY (NEW) -----
+    function updateDealNotesTabVisibility() {
+        const modal = document.getElementById('modal');
+        if (!modal) return;
+
+        // The sidebar container
+        const sidebar = modal.querySelector('.wrapperHeader');
+        if (!sidebar) {
+            // Sidebar not yet rendered, retry shortly
+            setTimeout(updateDealNotesTabVisibility, 200);
             return;
         }
 
+        const buttons = Array.from(sidebar.querySelectorAll('button'));
+        const dealNotesBtn = buttons.find(btn => btn.textContent.trim() === 'DEAL NOTES');
+        if (!dealNotesBtn) return;
+
+        // Find the list-item wrapper (direct child of .wrapperHeader)
+        let listItem = dealNotesBtn.closest('.wrapperHeader > div');
+        if (!listItem) {
+            let el = dealNotesBtn.parentNode;
+            while (el && el.parentNode !== sidebar) {
+                el = el.parentNode;
+            }
+            if (el && el.parentNode === sidebar) listItem = el;
+        }
+        if (!listItem) return;
+
+        const pipeline = getSelectedPipelineName();
+        const show = (pipeline === 'Deals');
+        listItem.style.display = show ? '' : 'none';
+    }
+
+    // ----- MODAL OBSERVER (NEW) -----
+    function setupModalObserver() {
+        const observer = new MutationObserver((mutations) => {
+            for (const m of mutations) {
+                for (const node of m.addedNodes) {
+                    if (node.nodeType === 1) {
+                        // Check if the added node is the modal or contains it
+                        if (node.id === 'modal' || node.querySelector?.('#modal')) {
+                            // Give the modal a moment to fully render its sidebar
+                            setTimeout(updateDealNotesTabVisibility, 250);
+                            return;
+                        }
+                    }
+                }
+            }
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+    }
+
+    // ----- INJECT BUTTONS (unchanged) -----
+    function injectDealButtons() {
+        if (!isActive) return;
         const cards = document.querySelectorAll('.crm-opportunities-card-wrapper');
-        console.log(`[Deal] Injecting buttons into ${cards.length} cards`);
         let added = 0;
         cards.forEach(card => {
             if (card.querySelector('.deal-btn')) return;
-
             const header = card.querySelector('.crm-opportunities-card-header');
             if (!header) return;
-
             const contactId = header.getAttribute('data-contact-id');
             const opportunityId = header.getAttribute('id');
             if (!contactId || !opportunityId) return;
@@ -184,14 +212,10 @@
             footer.appendChild(item);
             added++;
         });
-        console.log(`[Deal] Injected ${added} new buttons`);
     }
 
-    // ----- REMOVE ALL BUTTONS -----
     function removeDealButtons() {
-        const buttons = document.querySelectorAll('.deal-btn');
-        console.log(`[Deal] Found ${buttons.length} buttons to remove`);
-        buttons.forEach(btn => {
+        document.querySelectorAll('.deal-btn').forEach(btn => {
             const parent = btn.parentNode;
             if (parent && parent.classList.contains('mb-0.5')) {
                 parent.remove();
@@ -202,18 +226,15 @@
         document.querySelectorAll('.mb-0.5.h-3\\.5.items-center').forEach(el => {
             if (!el.hasChildNodes()) el.remove();
         });
-        console.log('[Deal] All deal buttons removed.');
     }
 
-    // ----- TOGGLE FEATURE -----
+    // ----- TOGGLE (updated to also update DEAL NOTES tab) -----
     function toggleDealButtons() {
         const selected = getSelectedPipelineName();
         const shouldBeActive = (selected === 'Agent Outreach');
-        console.log(`[Deal] toggleDealButtons() – selected: "${selected}", shouldBeActive: ${shouldBeActive}, isActive currently: ${isActive}`);
 
         if (shouldBeActive && !isActive) {
             isActive = true;
-            console.log('[Deal] ✅ Feature activated (Agent Outreach selected).');
             injectDealButtons();
             if (!cardObserver) {
                 const kanban = document.querySelector('.crm-opportunities-kanban');
@@ -222,31 +243,28 @@
                         if (isActive) injectDealButtons();
                     });
                     cardObserver.observe(kanban, { childList: true, subtree: true });
-                    console.log('[Deal] Started watching kanban for new cards.');
                 }
             }
         } else if (!shouldBeActive && isActive) {
             isActive = false;
-            console.log(`[Deal] ❌ Feature deactivated (selected: "${selected}").`);
             removeDealButtons();
             if (cardObserver) {
                 cardObserver.disconnect();
                 cardObserver = null;
-                console.log('[Deal] Stopped watching kanban.');
             }
-        } else {
-            console.log('[Deal] No change needed – already in correct state.');
         }
+
+        // --- NEW: also update the DEAL NOTES tab visibility ---
+        updateDealNotesTabVisibility();
     }
 
-    // ----- MODAL (updated for new fields) -----
+    // ----- CUSTOM MAKE DEAL MODAL (unchanged) -----
     let modal = null;
     let currentOpportunityId = null;
     let currentContactId = null;
 
     function createModal() {
         if (modal) return modal;
-
         const modalDiv = document.createElement('div');
         modalDiv.id = 'makeDealModal';
         modalDiv.style.cssText = `
@@ -310,15 +328,13 @@
         modal.querySelector('#cancelDealBtn').addEventListener('click', closeModal);
         modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
 
-        // ----- CREATE NEW OPPORTUNITY -----
         modal.querySelector('#createDealBtn').addEventListener('click', async function () {
             if (!currentOpportunityId || !currentContactId) return;
-
             const selectedStageId = document.getElementById('dealStage').value;
             const address = document.getElementById('dealAddress').value.trim();
             const offerPrice = document.getElementById('dealOfferPrice').value.trim();
             const marketingPrice = document.getElementById('dealMarketingPrice').value.trim();
-            const closingDate = document.getElementById('dealClosingDate').value; // YYYY-MM-DD
+            const closingDate = document.getElementById('dealClosingDate').value;
 
             if (!state.targetPipeline) {
                 alert('Target pipeline not found.');
@@ -329,39 +345,22 @@
                 return;
             }
 
-            // Get opportunity name from the modal
             const name = document.getElementById('dealName').textContent.trim();
-
-            // Build custom fields array
             const customFields = [];
-
-            // Address
             if (address) {
                 customFields.push({ id: FIELD_ID_DEAL_ADDRESS, fieldValue: address });
             }
-
-            // Offer Price (monetary)
             if (offerPrice) {
                 const num = parseFloat(offerPrice);
-                if (!isNaN(num)) {
-                    customFields.push({ id: FIELD_ID_OFFER_PRICE, fieldValue: num });
-                }
+                if (!isNaN(num)) customFields.push({ id: FIELD_ID_OFFER_PRICE, fieldValue: num });
             }
-
-            // Marketing Price (monetary)
             if (marketingPrice) {
                 const num = parseFloat(marketingPrice);
-                if (!isNaN(num)) {
-                    customFields.push({ id: FIELD_ID_MARKETING_PRICE, fieldValue: num });
-                }
+                if (!isNaN(num)) customFields.push({ id: FIELD_ID_MARKETING_PRICE, fieldValue: num });
             }
-
-            // Closing Date (date)
             if (closingDate) {
                 const formattedDate = formatDateForAPI(closingDate);
-                if (formattedDate) {
-                    customFields.push({ id: FIELD_ID_CLOSING_DATE, fieldValue: formattedDate });
-                }
+                if (formattedDate) customFields.push({ id: FIELD_ID_CLOSING_DATE, fieldValue: formattedDate });
             }
 
             const payload = {
@@ -371,7 +370,6 @@
                 pipelineId: state.targetPipeline.id,
                 pipelineStageId: selectedStageId,
                 status: 'open',
-                // No monetaryValue needed; we have offer_price and marketing_price instead
                 customFields: customFields
             };
 
@@ -399,17 +397,14 @@
         currentContactId = contactId;
         const modal = createModal();
 
-        // Populate opportunity name and address from existing opportunity (if available)
         const opp = state.opportunityMap[oppId] || null;
         if (opp) {
             document.getElementById('dealName').textContent = opp.name || '—';
             const currentAddress = getCustomFieldValue(opp, FIELD_ID_DEAL_ADDRESS);
             document.getElementById('dealAddress').value = currentAddress || '';
-            // Optionally pre-fill other fields? Not required, leave empty.
             const stageSelect = document.getElementById('dealStage');
             if (stageSelect.options.length > 0) stageSelect.selectedIndex = 0;
         } else {
-            // Fetch opportunity details if not in map
             document.getElementById('dealName').textContent = 'Loading...';
             API.get(`opportunities/${oppId}`).then(res => {
                 const oppData = res.opportunity || res;
@@ -435,62 +430,41 @@
         currentContactId = null;
     }
 
-    // ----- DROPDOWN WATCHER -----
+    // ----- DROPDOWN WATCHER (unchanged except added call to updateDealNotesTabVisibility) -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
-            console.warn('[Deal] Dropdown element not found – retrying in 500ms');
             setTimeout(watchDropdownChanges, 500);
             return;
         }
-
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
         if (!wrapper) {
-            console.warn('[Deal] Dropdown wrapper not found – retrying in 500ms');
             setTimeout(watchDropdownChanges, 500);
             return;
         }
 
-        toggleDealButtons();
+        toggleDealButtons(); // also calls updateDealNotesTabVisibility() now
 
         const observer = new MutationObserver(() => {
-            const current = getSelectedPipelineName();
-            if (current !== observer._lastValue) {
-                console.log(`[Deal] 🔄 Pipeline changed from "${observer._lastValue}" to "${current}"`);
-                observer._lastValue = current;
-                toggleDealButtons();
-            } else {
-                console.log(`[Deal] Mutation fired but value unchanged: "${current}"`);
-            }
+            toggleDealButtons();
         });
-
-        observer.observe(dropdown, {
-            childList: true,
-            subtree: true,
-            characterData: true
-        });
-
-        observer._lastValue = getSelectedPipelineName();
-        console.log(`[Deal] 🟢 Initial pipeline selection: "${observer._lastValue}"`);
-        console.log('[Deal] Now watching dropdown changes.');
+        observer.observe(dropdown, { childList: true, subtree: true, characterData: true });
     }
 
     // ----- INITIALIZATION -----
     async function initialize() {
         if (!document.querySelector('.crm-opportunities-kanban')) {
-            console.log('[Deal] No kanban cards – exiting.');
             return;
         }
-
         await checkforformula404(async () => {
             try {
                 const location = await AppUtils.Utilities.getCurrentLocation();
                 state.locationId = location.id;
-                console.log('[Deal] Location ID:', state.locationId);
-
                 await fetchPipelines();
                 watchDropdownChanges();
                 fetchOpportunities().catch(console.error);
+                // NEW: start observing for the native modal
+                setupModalObserver();
             } catch (error) {
                 console.error('Deal Init error:', error);
             }
@@ -501,7 +475,6 @@
     function initWatcher() {
         const checkRoute = () => {
             try {
-                const route = AppUtils.RouteHelper.getCurrentRoute();
                 if (document.querySelector('.crm-opportunities-kanban')) {
                     initialize();
                 }
