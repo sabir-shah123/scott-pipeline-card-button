@@ -21,6 +21,7 @@
 
     let isActive = false;
     let cardObserver = null;
+    let sidebarObserver = null;   // NEW: for watching sidebar re-renders
 
     // ----- HELPERS -----
     function normalizeText(value) {
@@ -106,24 +107,35 @@
         opps.forEach(o => { state.opportunityMap[o.id] = o; });
     }
 
-    // ----- DEAL NOTES TAB VISIBILITY (NEW) -----
+    // ----- DEAL NOTES TAB VISIBILITY (REVISED – uses CSS + class) -----
+    function addDealNotesStyle() {
+        if (document.getElementById('deal-notes-style')) return;
+        const style = document.createElement('style');
+        style.id = 'deal-notes-style';
+        style.textContent = `
+            #modal[data-pipeline]:not([data-pipeline="Deals"]) .deal-notes-tab-item {
+                display: none !important;
+            }
+        `;
+        document.head.appendChild(style);
+    }
+
     function updateDealNotesTabVisibility() {
         const modal = document.getElementById('modal');
         if (!modal) return;
 
-        // The sidebar container
         const sidebar = modal.querySelector('.wrapperHeader');
         if (!sidebar) {
-            // Sidebar not yet rendered, retry shortly
             setTimeout(updateDealNotesTabVisibility, 200);
             return;
         }
 
+        // Find the DEAL NOTES button
         const buttons = Array.from(sidebar.querySelectorAll('button'));
         const dealNotesBtn = buttons.find(btn => btn.textContent.trim() === 'DEAL NOTES');
         if (!dealNotesBtn) return;
 
-        // Find the list-item wrapper (direct child of .wrapperHeader)
+        // Find the list-item wrapper (the direct child div under .wrapperHeader)
         let listItem = dealNotesBtn.closest('.wrapperHeader > div');
         if (!listItem) {
             let el = dealNotesBtn.parentNode;
@@ -134,21 +146,46 @@
         }
         if (!listItem) return;
 
+        // Always add the class so CSS can control visibility
+        listItem.classList.add('deal-notes-tab-item');
+
+        // Set the pipeline attribute on the modal
         const pipeline = getSelectedPipelineName();
-        const show = (pipeline === 'Deals');
-        listItem.style.display = show ? '' : 'none';
+        modal.setAttribute('data-pipeline', pipeline || '');
     }
 
-    // ----- MODAL OBSERVER (NEW) -----
+    // ----- SIDEBAR OBSERVER (NEW) -----
+    function setupSidebarObserver() {
+        if (sidebarObserver) return; // already observing
+
+        // We need to observe .wrapperHeader if it exists; otherwise wait
+        const modal = document.getElementById('modal');
+        if (!modal) return;
+        const sidebar = modal.querySelector('.wrapperHeader');
+        if (!sidebar) {
+            setTimeout(setupSidebarObserver, 200);
+            return;
+        }
+
+        sidebarObserver = new MutationObserver(() => {
+            // Sidebar children changed (re-rendered), re-apply class and attribute
+            updateDealNotesTabVisibility();
+        });
+        sidebarObserver.observe(sidebar, { childList: true, subtree: false });
+    }
+
+    // ----- MODAL OBSERVER (REVISED) -----
     function setupModalObserver() {
         const observer = new MutationObserver((mutations) => {
             for (const m of mutations) {
                 for (const node of m.addedNodes) {
                     if (node.nodeType === 1) {
-                        // Check if the added node is the modal or contains it
                         if (node.id === 'modal' || node.querySelector?.('#modal')) {
-                            // Give the modal a moment to fully render its sidebar
-                            setTimeout(updateDealNotesTabVisibility, 250);
+                            // Modal appeared – wait for sidebar, then update & watch sidebar
+                            setTimeout(() => {
+                                updateDealNotesTabVisibility();
+                                setupSidebarObserver();
+                            }, 250);
                             return;
                         }
                     }
@@ -254,7 +291,6 @@
             }
         }
 
-        // --- NEW: also update the DEAL NOTES tab visibility ---
         updateDealNotesTabVisibility();
     }
 
@@ -430,7 +466,7 @@
         currentContactId = null;
     }
 
-    // ----- DROPDOWN WATCHER (unchanged except added call to updateDealNotesTabVisibility) -----
+    // ----- DROPDOWN WATCHER (unchanged) -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
@@ -443,7 +479,7 @@
             return;
         }
 
-        toggleDealButtons(); // also calls updateDealNotesTabVisibility() now
+        toggleDealButtons();
 
         const observer = new MutationObserver(() => {
             toggleDealButtons();
@@ -451,11 +487,12 @@
         observer.observe(dropdown, { childList: true, subtree: true, characterData: true });
     }
 
-    // ----- INITIALIZATION -----
+    // ----- INITIALIZATION (now includes style injection) -----
     async function initialize() {
         if (!document.querySelector('.crm-opportunities-kanban')) {
             return;
         }
+        addDealNotesStyle();   // inject the CSS rule
         await checkforformula404(async () => {
             try {
                 const location = await AppUtils.Utilities.getCurrentLocation();
@@ -463,7 +500,6 @@
                 await fetchPipelines();
                 watchDropdownChanges();
                 fetchOpportunities().catch(console.error);
-                // NEW: start observing for the native modal
                 setupModalObserver();
             } catch (error) {
                 console.error('Deal Init error:', error);
