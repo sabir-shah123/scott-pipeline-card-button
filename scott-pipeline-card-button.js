@@ -11,6 +11,13 @@
     const FIELD_ID_MARKETING_PRICE = '9fBqsruBvZZ7NxIpdQvW';
     const FIELD_ID_CLOSING_DATE = 'WmxWhMACpl2LbUylwmZ8';
 
+    // ----- ALLOWED LOCATIONS -----
+    // Add the location IDs where this script should run.
+    // Example: 'OJ7hjJH4EFTbPcNaVi7F'
+    const ALLOWED_LOCATION_IDS = [
+        'OJ7hjJH4EFTbPcNaVi7F'   // <-- put your allowed location IDs here
+    ];
+
     // ----- STATE -----
     let state = {
         locationId: null,
@@ -21,7 +28,7 @@
 
     let isActive = false;
     let cardObserver = null;
-    let sidebarObserver = null;   // NEW: for watching sidebar re-renders
+    let sidebarObserver = null;
 
     // ----- HELPERS -----
     function normalizeText(value) {
@@ -61,6 +68,17 @@
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
         const text = wrapper ? wrapper.textContent.trim() : null;
         return text;
+    }
+
+    // ----- URL LOCATION CHECK -----
+    function getLocationIdFromUrl() {
+        const match = window.location.pathname.match(/\/location\/([^\/]+)\//);
+        return match ? match[1] : null;
+    }
+
+    function isAllowedLocation() {
+        const locId = getLocationIdFromUrl();
+        return locId && ALLOWED_LOCATION_IDS.includes(locId);
     }
 
     // ----- API -----
@@ -107,7 +125,7 @@
         opps.forEach(o => { state.opportunityMap[o.id] = o; });
     }
 
-    // ----- DEAL NOTES TAB VISIBILITY (REVISED – uses CSS + class) -----
+    // ----- DEAL NOTES TAB VISIBILITY -----
     function addDealNotesStyle() {
         if (document.getElementById('deal-notes-style')) return;
         const style = document.createElement('style');
@@ -130,12 +148,10 @@
             return;
         }
 
-        // Find the DEAL NOTES button
         const buttons = Array.from(sidebar.querySelectorAll('button'));
         const dealNotesBtn = buttons.find(btn => btn.textContent.trim() === 'DEAL NOTES');
         if (!dealNotesBtn) return;
 
-        // Find the list-item wrapper (the direct child div under .wrapperHeader)
         let listItem = dealNotesBtn.closest('.wrapperHeader > div');
         if (!listItem) {
             let el = dealNotesBtn.parentNode;
@@ -146,19 +162,16 @@
         }
         if (!listItem) return;
 
-        // Always add the class so CSS can control visibility
         listItem.classList.add('deal-notes-tab-item');
 
-        // Set the pipeline attribute on the modal
         const pipeline = getSelectedPipelineName();
         modal.setAttribute('data-pipeline', pipeline || '');
     }
 
-    // ----- SIDEBAR OBSERVER (NEW) -----
+    // ----- SIDEBAR OBSERVER -----
     function setupSidebarObserver() {
-        if (sidebarObserver) return; // already observing
+        if (sidebarObserver) return;
 
-        // We need to observe .wrapperHeader if it exists; otherwise wait
         const modal = document.getElementById('modal');
         if (!modal) return;
         const sidebar = modal.querySelector('.wrapperHeader');
@@ -168,20 +181,18 @@
         }
 
         sidebarObserver = new MutationObserver(() => {
-            // Sidebar children changed (re-rendered), re-apply class and attribute
             updateDealNotesTabVisibility();
         });
         sidebarObserver.observe(sidebar, { childList: true, subtree: false });
     }
 
-    // ----- MODAL OBSERVER (REVISED) -----
+    // ----- MODAL OBSERVER -----
     function setupModalObserver() {
         const observer = new MutationObserver((mutations) => {
             for (const m of mutations) {
                 for (const node of m.addedNodes) {
                     if (node.nodeType === 1) {
                         if (node.id === 'modal' || node.querySelector?.('#modal')) {
-                            // Modal appeared – wait for sidebar, then update & watch sidebar
                             setTimeout(() => {
                                 updateDealNotesTabVisibility();
                                 setupSidebarObserver();
@@ -195,7 +206,7 @@
         observer.observe(document.body, { childList: true, subtree: true });
     }
 
-    // ----- INJECT BUTTONS (unchanged) -----
+    // ----- INJECT BUTTONS -----
     function injectDealButtons() {
         if (!isActive) return;
         const cards = document.querySelectorAll('.crm-opportunities-card-wrapper');
@@ -265,7 +276,7 @@
         });
     }
 
-    // ----- TOGGLE (updated to also update DEAL NOTES tab) -----
+    // ----- TOGGLE -----
     function toggleDealButtons() {
         const selected = getSelectedPipelineName();
         const shouldBeActive = (selected === 'Agent Outreach');
@@ -294,7 +305,7 @@
         updateDealNotesTabVisibility();
     }
 
-    // ----- CUSTOM MAKE DEAL MODAL (unchanged) -----
+    // ----- CUSTOM MAKE DEAL MODAL -----
     let modal = null;
     let currentOpportunityId = null;
     let currentContactId = null;
@@ -466,7 +477,7 @@
         currentContactId = null;
     }
 
-    // ----- DROPDOWN WATCHER (unchanged) -----
+    // ----- DROPDOWN WATCHER -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
         if (!dropdown) {
@@ -487,12 +498,12 @@
         observer.observe(dropdown, { childList: true, subtree: true, characterData: true });
     }
 
-    // ----- INITIALIZATION (now includes style injection) -----
+    // ----- INITIALIZATION -----
     async function initialize() {
         if (!document.querySelector('.crm-opportunities-kanban')) {
             return;
         }
-        addDealNotesStyle();   // inject the CSS rule
+        addDealNotesStyle();
         await checkforformula404(async () => {
             try {
                 const location = await AppUtils.Utilities.getCurrentLocation();
@@ -510,6 +521,11 @@
     // ----- ROUTE WATCHER -----
     function initWatcher() {
         const checkRoute = () => {
+            // ONLY PROCEED IF LOCATION IS ALLOWED
+            if (!isAllowedLocation()) {
+                console.log('Script disabled: location not in allowed list.');
+                return;
+            }
             try {
                 if (document.querySelector('.crm-opportunities-kanban')) {
                     initialize();
