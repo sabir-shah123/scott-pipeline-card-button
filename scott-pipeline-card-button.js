@@ -15,7 +15,7 @@
     // Add the location IDs where this script should run.
     // Example: 'OJ7hjJH4EFTbPcNaVi7F'
     const ALLOWED_LOCATION_IDS = [
-        'OJ7hjJH4EFTbPcNaVi7F'   // <-- put your allowed location IDs here
+        'pI3WQlXgW4YnNodDT42K'   // <-- put your allowed location IDs here
     ];
 
     // ----- STATE -----
