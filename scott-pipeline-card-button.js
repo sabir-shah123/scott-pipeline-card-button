@@ -12,11 +12,37 @@
     const FIELD_ID_CLOSING_DATE = 'WmxWhMACpl2LbUylwmZ8';
 
     // ----- ALLOWED LOCATIONS -----
-    // Add the location IDs where this script should run.
-    // Example: 'OJ7hjJH4EFTbPcNaVi7F'
+    // ONLY locations listed here will run the script.
     const ALLOWED_LOCATION_IDS = [
-        'pI3WQlXgW4YnNodDT42K'   // <-- put your allowed location IDs here
+        'pI3WQlXgW4YnNodDT42K'
     ];
+
+    // ----- URL LOCATION CHECK (early) -----
+    function getLocationIdFromUrl() {
+        const match = window.location.pathname.match(/\/location\/([^\/]+)\//);
+        return match ? match[1] : null;
+    }
+
+    function isAllowedLocation() {
+        const locId = getLocationIdFromUrl();
+        return locId && ALLOWED_LOCATION_IDS.includes(locId);
+    }
+
+    // ** EARLY LOGGING ** – shows current location and whether script will run
+    const currentLocId = getLocationIdFromUrl();
+    const allowed = isAllowedLocation();
+    console.log(
+        `%c[Deal Script] %cLocation ID: ${currentLocId || 'N/A'} %c| Allowed: ${allowed ? 'YES ✅' : 'NO ❌'}`,
+        'color: #2563eb; font-weight: bold;',
+        'color: #333;',
+        allowed ? 'color: green; font-weight: bold;' : 'color: red; font-weight: bold;'
+    );
+
+    // If not allowed, do NOT run any further code inside this IIFE (except returning)
+    if (!allowed) {
+        console.log('[Deal Script] Exiting – location not in allowed list.');
+        return;
+    }
 
     // ----- STATE -----
     let state = {
@@ -68,17 +94,6 @@
         const wrapper = dropdown.querySelector('.hr-base-selection-overlay__wrapper');
         const text = wrapper ? wrapper.textContent.trim() : null;
         return text;
-    }
-
-    // ----- URL LOCATION CHECK -----
-    function getLocationIdFromUrl() {
-        const match = window.location.pathname.match(/\/location\/([^\/]+)\//);
-        return match ? match[1] : null;
-    }
-
-    function isAllowedLocation() {
-        const locId = getLocationIdFromUrl();
-        return locId && ALLOWED_LOCATION_IDS.includes(locId);
     }
 
     // ----- API -----
@@ -521,11 +536,7 @@
     // ----- ROUTE WATCHER -----
     function initWatcher() {
         const checkRoute = () => {
-            // ONLY PROCEED IF LOCATION IS ALLOWED
-            if (!isAllowedLocation()) {
-                console.log('Script disabled: location not in allowed list.');
-                return;
-            }
+            // The location was already checked at the top; if we are here, it's allowed.
             try {
                 if (document.querySelector('.crm-opportunities-kanban')) {
                     initialize();
@@ -542,5 +553,6 @@
         }
     }
 
+    // Start watching for route changes (only if location is allowed)
     initWatcher();
 })();
