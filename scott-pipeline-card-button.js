@@ -11,37 +11,32 @@
     const FIELD_ID_MARKETING_PRICE = '9fBqsruBvZZ7NxIpdQvW';
     const FIELD_ID_CLOSING_DATE = 'WmxWhMACpl2LbUylwmZ8';
 
-    // ----- ALLOWED LOCATIONS -----
-    // ONLY locations listed here will run the script.
+    // ----- ALLOWED LOCATION IDs -----
+    // ONLY locations listed here AND only on the Opportunities page will the script run.
     const ALLOWED_LOCATION_IDS = [
         'pI3WQlXgW4YnNodDT42K'
     ];
 
-    // ----- URL LOCATION CHECK (early) -----
+    // ----- EARLY URL & LOCATION CHECK -----
     function getLocationIdFromUrl() {
         const match = window.location.pathname.match(/\/location\/([^\/]+)\//);
         return match ? match[1] : null;
     }
 
-    function isAllowedLocation() {
-        const locId = getLocationIdFromUrl();
-        return locId && ALLOWED_LOCATION_IDS.includes(locId);
+    function isOpportunitiesPage() {
+        return window.location.pathname.includes('/opportunities');
     }
 
-    // ** EARLY LOGGING ** – shows current location and whether script will run
     const currentLocId = getLocationIdFromUrl();
-    const allowed = isAllowedLocation();
-    console.log(
-        `%c[Deal Script] %cLocation ID: ${currentLocId || 'N/A'} %c| Allowed: ${allowed ? 'YES ✅' : 'NO ❌'}`,
-        'color: #2563eb; font-weight: bold;',
-        'color: #333;',
-        allowed ? 'color: green; font-weight: bold;' : 'color: red; font-weight: bold;'
-    );
+    const locationAllowed = currentLocId && ALLOWED_LOCATION_IDS.includes(currentLocId);
+    const pageAllowed = isOpportunitiesPage();
 
-    // If not allowed, do NOT run any further code inside this IIFE (except returning)
-    if (!allowed) {
-        console.log('[Deal Script] Exiting – location not in allowed list.');
-        return;
+    // Log clear status
+    if (locationAllowed && pageAllowed) {
+        console.log(`%c[Deal Script] %cENABLED ✅ for location ${currentLocId} on Opportunities page.`, 'color: #2563eb; font-weight: bold;', 'color: green; font-weight: bold;');
+    } else {
+        console.log(`%c[Deal Script] %cDISABLED ❌ (Location: ${currentLocId || 'N/A'} | Page: ${pageAllowed ? 'Opportunities' : 'Not Opportunities'})`, 'color: #2563eb; font-weight: bold;', 'color: red; font-weight: bold;');
+        return; // Stop all script execution
     }
 
     // ----- STATE -----
@@ -536,7 +531,7 @@
     // ----- ROUTE WATCHER -----
     function initWatcher() {
         const checkRoute = () => {
-            // The location was already checked at the top; if we are here, it's allowed.
+            // We already passed the location & page check, so we can proceed.
             try {
                 if (document.querySelector('.crm-opportunities-kanban')) {
                     initialize();
@@ -553,6 +548,6 @@
         }
     }
 
-    // Start watching for route changes (only if location is allowed)
+    // Start watching for route changes only if we got past the early check.
     initWatcher();
 })();
