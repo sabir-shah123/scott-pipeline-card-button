@@ -12,12 +12,11 @@
     const FIELD_ID_CLOSING_DATE = 'WmxWhMACpl2LbUylwmZ8';
 
     // ----- ALLOWED LOCATION IDs -----
-    // ONLY locations listed here AND only on the Opportunities page will the script run.
     const ALLOWED_LOCATION_IDS = [
         'pI3WQlXgW4YnNodDT42K'
     ];
 
-    // ----- EARLY URL & LOCATION CHECK -----
+    // ----- URL CHECK FUNCTIONS -----
     function getLocationIdFromUrl() {
         const match = window.location.pathname.match(/\/location\/([^\/]+)\//);
         return match ? match[1] : null;
@@ -27,26 +26,13 @@
         return window.location.pathname.includes('/opportunities');
     }
 
-    const currentLocId = getLocationIdFromUrl();
-    const locationAllowed = currentLocId && ALLOWED_LOCATION_IDS.includes(currentLocId);
-    const pageAllowed = isOpportunitiesPage();
-
-    // Log clear status
-    if (locationAllowed && pageAllowed) {
-        console.log(`%c[Deal Script] %cENABLED ✅ for location ${currentLocId} on Opportunities page.`, 'color: #2563eb; font-weight: bold;', 'color: green; font-weight: bold;');
-    } else {
-        console.log(`%c[Deal Script] %cDISABLED ❌ (Location: ${currentLocId || 'N/A'} | Page: ${pageAllowed ? 'Opportunities' : 'Not Opportunities'})`, 'color: #2563eb; font-weight: bold;', 'color: red; font-weight: bold;');
-        return; // Stop all script execution
-    }
-
-    // ----- STATE -----
+    // ----- STATE & OBSERVERS -----
     let state = {
         locationId: null,
         targetPipeline: null,
         opportunities: [],
         opportunityMap: {}
     };
-
     let isActive = false;
     let cardObserver = null;
     let sidebarObserver = null;
@@ -148,6 +134,11 @@
         document.head.appendChild(style);
     }
 
+    function removeDealNotesStyle() {
+        const style = document.getElementById('deal-notes-style');
+        if (style) style.remove();
+    }
+
     function updateDealNotesTabVisibility() {
         const modal = document.getElementById('modal');
         if (!modal) return;
@@ -196,9 +187,18 @@
         sidebarObserver.observe(sidebar, { childList: true, subtree: false });
     }
 
+    function disconnectSidebarObserver() {
+        if (sidebarObserver) {
+            sidebarObserver.disconnect();
+            sidebarObserver = null;
+        }
+    }
+
     // ----- MODAL OBSERVER -----
+    let modalObserver = null;
     function setupModalObserver() {
-        const observer = new MutationObserver((mutations) => {
+        if (modalObserver) return;
+        modalObserver = new MutationObserver((mutations) => {
             for (const m of mutations) {
                 for (const node of m.addedNodes) {
                     if (node.nodeType === 1) {
@@ -213,7 +213,14 @@
                 }
             }
         });
-        observer.observe(document.body, { childList: true, subtree: true });
+        modalObserver.observe(document.body, { childList: true, subtree: true });
+    }
+
+    function disconnectModalObserver() {
+        if (modalObserver) {
+            modalObserver.disconnect();
+            modalObserver = null;
+        }
     }
 
     // ----- INJECT BUTTONS -----
@@ -286,6 +293,13 @@
         });
     }
 
+    function disconnectCardObserver() {
+        if (cardObserver) {
+            cardObserver.disconnect();
+            cardObserver = null;
+        }
+    }
+
     // ----- TOGGLE -----
     function toggleDealButtons() {
         const selected = getSelectedPipelineName();
@@ -306,10 +320,7 @@
         } else if (!shouldBeActive && isActive) {
             isActive = false;
             removeDealButtons();
-            if (cardObserver) {
-                cardObserver.disconnect();
-                cardObserver = null;
-            }
+            disconnectCardObserver();
         }
 
         updateDealNotesTabVisibility();
@@ -487,6 +498,13 @@
         currentContactId = null;
     }
 
+    function removeModal() {
+        if (modal) {
+            modal.remove();
+            modal = null;
+        }
+    }
+
     // ----- DROPDOWN WATCHER -----
     function watchDropdownChanges() {
         const dropdown = document.getElementById('pipelineDropdDown-listview');
@@ -506,6 +524,17 @@
             toggleDealButtons();
         });
         observer.observe(dropdown, { childList: true, subtree: true, characterData: true });
+    }
+
+    // ----- CLEANUP FUNCTION -----
+    function cleanup() {
+        removeDealNotesStyle();
+        removeDealButtons();
+        disconnectCardObserver();
+        disconnectSidebarObserver();
+        disconnectModalObserver();
+        removeModal();
+        isActive = false;
     }
 
     // ----- INITIALIZATION -----
@@ -531,13 +560,8 @@
     // ----- ROUTE WATCHER -----
     function initWatcher() {
         const checkRoute = () => {
-            // We already passed the location & page check, so we can proceed.
-            try {
-                if (document.querySelector('.crm-opportunities-kanban')) {
-                    initialize();
-                }
-            } catch (e) {
-                setTimeout(checkRoute, 1000);
+            if (document.querySelector('.crm-opportunities-kanban')) {
+                initialize();
             }
         };
         window.addEventListener('routeChangeEvent', checkRoute);
@@ -548,6 +572,17 @@
         }
     }
 
-    // Start watching for route changes only if we got past the early check.
-    initWatcher();
+    // ----- MAIN EXECUTION -----
+    const currentLocId = getLocationIdFromUrl();
+    const locationAllowed = currentLocId && ALLOWED_LOCATION_IDS.includes(currentLocId);
+    const pageAllowed = isOpportunitiesPage();
+
+    if (locationAllowed && pageAllowed) {
+        console.log(`%c[Deal Script] %cENABLED ✅ for location ${currentLocId} on Opportunities page.`, 'color: #2563eb; font-weight: bold;', 'color: green; font-weight: bold;');
+        initWatcher();
+    } else {
+        console.log(`%c[Deal Script] %cDISABLED ❌ (Location: ${currentLocId || 'N/A'} | Page: ${pageAllowed ? 'Opportunities' : 'Not Opportunities'})`, 'color: #2563eb; font-weight: bold;', 'color: red; font-weight: bold;');
+        // Remove any leftovers from previous allowed runs
+        cleanup();
+    }
 })();
